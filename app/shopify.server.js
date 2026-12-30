@@ -11,9 +11,9 @@ import {
 import { LazyPrismaSessionStorage } from "./lazy-prisma-session-storage.server";
 
 // No-database mode (single store, e.g. Vercel): when SHOPIFY_SHOP_DOMAIN +
-// SHOPIFY_OFFLINE_ACCESS_TOKEN are set, sessions come from env vars and
-// Prisma is never loaded. Otherwise existing Prisma/SQLite storage is used
-// unchanged (Render).
+// sync client credentials (or a static offline token) are set, sessions
+// come from env vars and Prisma is never loaded. Otherwise existing
+// Prisma/SQLite storage is used unchanged (Render).
 const storage = isEnvSessionStorageConfigured()
   ? new EnvSessionStorage()
   : new LazyPrismaSessionStorage();

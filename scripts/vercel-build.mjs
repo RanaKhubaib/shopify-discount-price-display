@@ -1,6 +1,7 @@
 // Vercel build: skip all database setup in no-database mode
-// (SHOPIFY_SHOP_DOMAIN + SHOPIFY_OFFLINE_ACCESS_TOKEN set). Otherwise keep
-// the previous behaviour: Prisma generate + schema push, then build.
+// (SHOPIFY_SHOP_DOMAIN + sync client credentials or a static offline token
+// set). Otherwise keep the previous behaviour: Prisma generate + schema
+// push, then build.
 import { execSync } from "node:child_process";
 
 function run(command) {
@@ -9,7 +10,9 @@ function run(command) {
 
 const noDatabase = Boolean(
   process.env.SHOPIFY_SHOP_DOMAIN &&
-    process.env.SHOPIFY_OFFLINE_ACCESS_TOKEN,
+    ((process.env.SHOPIFY_SYNC_CLIENT_ID &&
+      process.env.SHOPIFY_SYNC_CLIENT_SECRET) ||
+      process.env.SHOPIFY_OFFLINE_ACCESS_TOKEN),
 );
 
 if (noDatabase) {

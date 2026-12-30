@@ -243,10 +243,16 @@ Vercel preset only when `VERCEL=1`; Render builds are unchanged).
 
 ### No-database mode (recommended for this single store)
 
-No database is needed. When `SHOPIFY_SHOP_DOMAIN` and
-`SHOPIFY_OFFLINE_ACCESS_TOKEN` are set, the offline session for that one
-shop is built from environment variables (`app/env-session-storage.server.js`),
-so product webhooks and discount auto-sync work with no DB. Online admin
+No database is needed. When `SHOPIFY_SHOP_DOMAIN` plus the sync app's
+client credentials (`SHOPIFY_SYNC_CLIENT_ID` + `SHOPIFY_SYNC_CLIENT_SECRET`,
+from a Dev Dashboard custom app such as "Discount Sync Token" installed on
+the shop with scopes `read_discounts,read_products,write_products`) are set,
+the app obtains a short-lived (~24h) Admin API token via the
+client-credentials grant, caches it in memory, and refreshes it
+automatically before expiry (`app/env-session-storage.server.js`), so
+product webhooks and discount auto-sync work with no DB and no static
+token. A static `SHOPIFY_OFFLINE_ACCESS_TOKEN` is still supported as
+fallback if the grant fails. Online admin
 sessions are in-memory only and are lost on cold start/redeploy — just open
 the app in Shopify admin again to re-authenticate. The Vercel build skips
 all Prisma/database setup in this mode. When the two env vars are not set,
@@ -257,22 +263,22 @@ Required Vercel environment variables (Production + Preview):
 `SHOPIFY_APP_URL=https://<vercel-domain>`,
 `SCOPES=read_discounts,read_products,write_products`,
 `SHOPIFY_SHOP_DOMAIN=<shop>.myshopify.com`,
-`SHOPIFY_OFFLINE_ACCESS_TOKEN=<offline token>`, and optionally
-`SHOPIFY_OFFLINE_SCOPE` (defaults to `SCOPES`) and
+`SHOPIFY_SYNC_CLIENT_ID` and `SHOPIFY_SYNC_CLIENT_SECRET` (client ID/secret
+of the installed "Discount Sync Token" custom app, from Dev Dashboard app
+settings), and optionally `SHOPIFY_OFFLINE_ACCESS_TOKEN` (static fallback),
+`SHOPIFY_OFFLINE_SCOPE` (defaults to `SCOPES`), and
 `SHOPIFY_OFFLINE_REFRESH_TOKEN` (only if expiring offline tokens are used).
-No `DATABASE_URL` is needed in this mode.
+No `DATABASE_URL` is needed in this mode. Never share the secret/token in
+chat or commit them to git.
 
-Getting the offline token: install/open the app once so OAuth creates an
-offline session (e.g. on the current Render deployment), then retrieve the
-`accessToken` for session id `offline_<shop>.myshopify.com` from the
-existing session store yourself and paste it into the Vercel env var.
-Never share the token in chat or commit it to git.
+Note: Shopify documents the client-credentials grant for apps and stores
+in the same Dev Dashboard organization; if the grant is refused
+(`shop_not_permitted` in logs), set the static fallback token instead.
 
-Limitations: single store only (one shop domain/token pair). If the token
-is rotated, revoked, or expires (expiring offline tokens refresh in-memory
-while the instance is warm, but a cold start falls back to the env token),
-update `SHOPIFY_OFFLINE_ACCESS_TOKEN` in Vercel and redeploy. After an
-uninstall, remove the env vars; a reinstall creates a new token.
+Limitations: single store only. If the sync app's secret is rotated or the
+app is uninstalled, update `SHOPIFY_SYNC_CLIENT_SECRET` in Vercel and
+redeploy (tokens themselves refresh automatically). After an uninstall,
+remove the env vars.
 
 ### Database mode (alternative)
 
