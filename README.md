@@ -240,16 +240,46 @@ Internationalization:
 
 The app can run on Vercel serverless (`react-router.config.js` applies the
 Vercel preset only when `VERCEL=1`; Render builds are unchanged).
-`vercel.json` builds with `node scripts/db.mjs setup && npm run build`, which
-generates the Prisma client and pushes the schema when `DATABASE_URL` is a
-Postgres URL.
+
+### No-database mode (recommended for this single store)
+
+No database is needed. When `SHOPIFY_SHOP_DOMAIN` and
+`SHOPIFY_OFFLINE_ACCESS_TOKEN` are set, the offline session for that one
+shop is built from environment variables (`app/env-session-storage.server.js`),
+so product webhooks and discount auto-sync work with no DB. Online admin
+sessions are in-memory only and are lost on cold start/redeploy — just open
+the app in Shopify admin again to re-authenticate. The Vercel build skips
+all Prisma/database setup in this mode. When the two env vars are not set,
+the app falls back to the existing Prisma/SQLite storage (Render unchanged).
 
 Required Vercel environment variables (Production + Preview):
 `NODE_ENV=production`, `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`,
 `SHOPIFY_APP_URL=https://<vercel-domain>`,
-`SCOPES=read_discounts,read_products,write_products`, and
-`DATABASE_URL=<Postgres connection string>` (e.g. free Neon via Vercel
-Storage/Marketplace). SQLite cannot be used on Vercel.
+`SCOPES=read_discounts,read_products,write_products`,
+`SHOPIFY_SHOP_DOMAIN=<shop>.myshopify.com`,
+`SHOPIFY_OFFLINE_ACCESS_TOKEN=<offline token>`, and optionally
+`SHOPIFY_OFFLINE_SCOPE` (defaults to `SCOPES`) and
+`SHOPIFY_OFFLINE_REFRESH_TOKEN` (only if expiring offline tokens are used).
+No `DATABASE_URL` is needed in this mode.
+
+Getting the offline token: install/open the app once so OAuth creates an
+offline session (e.g. on the current Render deployment), then retrieve the
+`accessToken` for session id `offline_<shop>.myshopify.com` from the
+existing session store yourself and paste it into the Vercel env var.
+Never share the token in chat or commit it to git.
+
+Limitations: single store only (one shop domain/token pair). If the token
+is rotated, revoked, or expires (expiring offline tokens refresh in-memory
+while the instance is warm, but a cold start falls back to the env token),
+update `SHOPIFY_OFFLINE_ACCESS_TOKEN` in Vercel and redeploy. After an
+uninstall, remove the env vars; a reinstall creates a new token.
+
+### Database mode (alternative)
+
+Without the two env vars above, sessions use Prisma. On Vercel that
+requires Postgres: set `DATABASE_URL=<redacted>
+Storage/Marketplace); the build generates the Prisma client and pushes the
+schema. SQLite cannot be used on Vercel.
 
 Switch-over (only after the Vercel URL is verified): set `SHOPIFY_APP_URL`
 to the Vercel domain, run `npm run set-app-url -- https://<vercel-domain>`,

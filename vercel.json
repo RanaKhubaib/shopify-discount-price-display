@@ -1,1 +1,6 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json","buildCommand":"node scripts/db.mjs setup && npm run build","framework":"react-router","installCommand":"npm ci"}
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "node scripts/vercel-build.mjs",
+  "framework": "react-router",
+  "installCommand": "npm ci"
+}

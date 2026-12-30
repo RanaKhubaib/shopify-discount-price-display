@@ -4,8 +4,19 @@ import {
   AppDistribution,
   shopifyApp,
 } from "@shopify/shopify-app-react-router/server";
-import { PrismaSessionStorage } from "@shopify/shopify-app-session-storage-prisma";
-import prisma from "./db.server";
+import {
+  EnvSessionStorage,
+  isEnvSessionStorageConfigured,
+} from "./env-session-storage.server";
+import { LazyPrismaSessionStorage } from "./lazy-prisma-session-storage.server";
+
+// No-database mode (single store, e.g. Vercel): when SHOPIFY_SHOP_DOMAIN +
+// SHOPIFY_OFFLINE_ACCESS_TOKEN are set, sessions come from env vars and
+// Prisma is never loaded. Otherwise existing Prisma/SQLite storage is used
+// unchanged (Render).
+const storage = isEnvSessionStorageConfigured()
+  ? new EnvSessionStorage()
+  : new LazyPrismaSessionStorage();
 
 const shopify = shopifyApp({
   apiKey: process.env.SHOPIFY_API_KEY,
@@ -14,7 +25,7 @@ const shopify = shopifyApp({
   scopes: process.env.SCOPES?.split(","),
   appUrl: process.env.SHOPIFY_APP_URL || "",
   authPathPrefix: "/auth",
-  sessionStorage: new PrismaSessionStorage(prisma),
+  sessionStorage: storage,
   distribution: AppDistribution.AppStore,
   future: {
     expiringOfflineAccessTokens: true,
