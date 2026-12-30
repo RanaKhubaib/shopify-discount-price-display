@@ -235,3 +235,22 @@ Shopify:
 Internationalization:
 
 - [Internationalizing your app](https://shopify.dev/docs/apps/best-practices/internationalization/getting-started)
+
+## Vercel hosting (dual-host with Render)
+
+The app can run on Vercel serverless (`react-router.config.js` applies the
+Vercel preset only when `VERCEL=1`; Render builds are unchanged).
+`vercel.json` builds with `node scripts/db.mjs setup && npm run build`, which
+generates the Prisma client and pushes the schema when `DATABASE_URL` is a
+Postgres URL.
+
+Required Vercel environment variables (Production + Preview):
+`NODE_ENV=production`, `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`,
+`SHOPIFY_APP_URL=https://<vercel-domain>`,
+`SCOPES=read_discounts,read_products,write_products`, and
+`DATABASE_URL=<Postgres connection string>` (e.g. free Neon via Vercel
+Storage/Marketplace). SQLite cannot be used on Vercel.
+
+Switch-over (only after the Vercel URL is verified): set `SHOPIFY_APP_URL`
+to the Vercel domain, run `npm run set-app-url -- https://<vercel-domain>`,
+then `shopify app deploy`. Keep Render running as rollback until verified.
