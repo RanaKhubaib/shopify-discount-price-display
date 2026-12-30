@@ -1,7 +1,7 @@
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
 
 client_id = "6e8ac5ba8c49000911c21bd6984c9714"
-application_url = "https://farishaay-discount-app"
+application_url = "https://shopify-discount-price-display.vercel.app"
 embedded = true
 name = "disocunt app"
 
@@ -51,7 +51,9 @@ api_version = "2026-10"
   topics = [ "products/create", "products/update", "products/delete" ]
 
 [auth]
-redirect_urls = [ ]
+redirect_urls = [
+  "https://shopify-discount-price-display.vercel.app/auth/callback",
+]
 
 [build]
 include_config_on_deploy = true
