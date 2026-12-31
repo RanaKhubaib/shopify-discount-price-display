@@ -31,18 +31,32 @@ export function normalizeShopDomain(value) {
 export function isEnvSessionStorageConfigured(env = process.env) {
   if (!normalizeShopDomain(env.SHOPIFY_SHOP_DOMAIN)) return false;
   return Boolean(
-    (env.SHOPIFY_SYNC_CLIENT_ID && env.SHOPIFY_SYNC_CLIENT_SECRET) ||
-      env.SHOPIFY_OFFLINE_ACCESS_TOKEN,
+    (env.SHOPIFY_SYNC_CLIENT_ID?.trim() &&
+      env.SHOPIFY_SYNC_CLIENT_SECRET?.trim()) ||
+      env.SHOPIFY_OFFLINE_ACCESS_TOKEN?.trim(),
   );
+}
+
+// Make a Shopify error field safe to log: single line, bounded length, and
+// with any credential values redacted (Shopify error text can repeat the
+// client_id, and must never leak the secret/token into logs).
+export function sanitizeGrantError(value, secrets = []) {
+  let text = String(value ?? "").replace(/\s+/g, " ").trim();
+  for (const secret of secrets) {
+    if (secret) text = text.split(secret).join("[redacted]");
+  }
+  return text.slice(0, 300);
 }
 
 export class EnvSessionStorage {
   // options.fetch / options.now are injectable for tests.
   constructor(env = process.env, options = {}) {
     this.shop = normalizeShopDomain(env.SHOPIFY_SHOP_DOMAIN);
-    this.syncClientId = env.SHOPIFY_SYNC_CLIENT_ID || "";
-    this.syncClientSecret = env.SHOPIFY_SYNC_CLIENT_SECRET || "";
-    this.accessToken = env.SHOPIFY_OFFLINE_ACCESS_TOKEN || "";
+    // Trim: dashboard copy-paste can add stray whitespace/newlines, which
+    // makes Shopify reject the grant with an opaque HTTP 400.
+    this.syncClientId = (env.SHOPIFY_SYNC_CLIENT_ID || "").trim();
+    this.syncClientSecret = (env.SHOPIFY_SYNC_CLIENT_SECRET || "").trim();
+    this.accessToken = (env.SHOPIFY_OFFLINE_ACCESS_TOKEN || "").trim();
     this.scope = env.SHOPIFY_OFFLINE_SCOPE || env.SCOPES || "";
     // Optional, only needed if expiring offline access tokens are in use.
     this.refreshToken = env.SHOPIFY_OFFLINE_REFRESH_TOKEN || undefined;
@@ -71,7 +85,10 @@ export class EnvSessionStorage {
       `https://${this.shop}/admin/oauth/access_token`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
+        },
         body: new URLSearchParams({
           grant_type: "client_credentials",
           client_id: this.syncClientId,
@@ -86,10 +103,19 @@ export class EnvSessionStorage {
       // Non-JSON body: handled by the status check below.
     }
     if (!response.ok || !data?.access_token) {
-      // Log status + Shopify error code only — never the secret or token.
-      const code = data?.error || "unknown_error";
+      // Log Shopify's error + error_description (sanitized) so failures are
+      // diagnosable from logs — e.g. shop_not_permitted (app/store org
+      // mismatch) vs app_not_installed vs application_cannot_be_found.
+      // Never log the secret, token, or raw response body.
+      const secrets = [this.syncClientSecret, this.syncClientId, this.accessToken];
+      const code =
+        sanitizeGrantError(data?.error, secrets) || "unknown_error";
+      const description = sanitizeGrantError(
+        data?.error_description || data?.errors,
+        secrets,
+      );
       throw new Error(
-        `Client credentials grant failed for ${this.shop}: HTTP ${response.status} (${code})`,
+        `Client credentials grant failed for ${this.shop}: HTTP ${response.status} (${code})${description ? ` - ${description}` : ""}`,
       );
     }
     const expiresInMs = (Number(data.expires_in) || 86399) * 1000;

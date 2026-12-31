@@ -105,8 +105,12 @@ if (EnvSessionStorage) {
       if (fail) {
         return {
           ok: false,
-          status: 401,
-          json: async () => ({ error: "shop_not_permitted" }),
+          status: 400,
+          json: async () => ({
+            error: "shop_not_permitted",
+            error_description:
+              "Client credentials cannot be performed on this shop. (secret sync-client-secret must not leak)",
+          }),
         };
       }
       return {
@@ -189,8 +193,33 @@ if (EnvSessionStorage) {
       console.error = originalError;
     }
     assert.equal(errors.length, 1);
-    assert.match(errors[0], /shop_not_permitted/);
+    assert.match(errors[0], /HTTP 400 \(shop_not_permitted\)/);
+    assert.match(
+      errors[0],
+      /Client credentials cannot be performed on this shop/,
+    );
     assert.doesNotMatch(errors[0], /sync-client-secret/);
+    assert.match(errors[0], /\[redacted\]/);
+  });
+
+  test("client credentials env values are trimmed before grant", async () => {
+    const calls = [];
+    const storage = new EnvSessionStorage(
+      {
+        ...syncEnv,
+        SHOPIFY_SYNC_CLIENT_ID: "  sync-client-id\n",
+        SHOPIFY_SYNC_CLIENT_SECRET: "\tsync-client-secret  ",
+      },
+      { fetch: mockTokenFetch(calls) },
+    );
+    const session = await storage.loadSession(
+      "offline_farishaay.myshopify.com",
+    );
+    assert.equal(session.accessToken, "granted-token-1");
+    const body = new URLSearchParams(calls[0].init.body.toString());
+    assert.equal(body.get("client_id"), "sync-client-id");
+    assert.equal(body.get("client_secret"), "sync-client-secret");
+    assert.equal(calls[0].init.headers.Accept, "application/json");
   });
 
   test("client credentials failure without static token returns no session", async () => {
