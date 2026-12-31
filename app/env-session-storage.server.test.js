@@ -175,31 +175,22 @@ if (EnvSessionStorage) {
     assert.equal(calls.length, 2);
   });
 
-  test("client credentials failure falls back to static token, no secret leaked", async () => {
+  test("static token wins over client credentials, grant not attempted", async () => {
     const calls = [];
-    const errors = [];
-    const originalError = console.error;
-    console.error = (msg) => errors.push(String(msg));
-    try {
-      const storage = new EnvSessionStorage(
-        { ...syncEnv, SHOPIFY_OFFLINE_ACCESS_TOKEN: "static-token" },
-        { fetch: mockTokenFetch(calls, { fail: true }) },
-      );
-      const session = await storage.loadSession(
-        "offline_farishaay.myshopify.com",
-      );
-      assert.equal(session.accessToken, "static-token");
-    } finally {
-      console.error = originalError;
-    }
-    assert.equal(errors.length, 1);
-    assert.match(errors[0], /HTTP 400 \(shop_not_permitted\)/);
-    assert.match(
-      errors[0],
-      /Client credentials cannot be performed on this shop/,
+    const storage = new EnvSessionStorage(
+      {
+        ...syncEnv,
+        SHOPIFY_OFFLINE_ACCESS_TOKEN: "static-token",
+        SHOPIFY_OFFLINE_REFRESH_TOKEN: "static-refresh",
+      },
+      { fetch: mockTokenFetch(calls, { fail: true }) },
     );
-    assert.doesNotMatch(errors[0], /sync-client-secret/);
-    assert.match(errors[0], /\[redacted\]/);
+    const session = await storage.loadSession(
+      "offline_farishaay.myshopify.com",
+    );
+    assert.equal(session.accessToken, "static-token");
+    assert.equal(session.refreshToken, "static-refresh");
+    assert.equal(calls.length, 0);
   });
 
   test("client credentials env values are trimmed before grant", async () => {

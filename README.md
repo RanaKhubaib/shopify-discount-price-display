@@ -273,7 +273,13 @@ chat or commit them to git.
 
 Note: Shopify documents the client-credentials grant for apps and stores
 in the same Dev Dashboard organization; if the grant is refused
-(`shop_not_permitted` in logs), set the static fallback token instead.
+(`shop_not_permitted` in logs), use the static token instead: open the app
+in Shopify admin > Discount price settings > "Offline access token
+(hosting setup)" > Reveal, copy the token into
+`SHOPIFY_OFFLINE_ACCESS_TOKEN` (and the refresh token, if shown, into
+`SHOPIFY_OFFLINE_REFRESH_TOKEN` — expiring offline tokens are enabled, so
+both are needed) in Vercel, then redeploy. When the static token is set it
+takes priority and the grant is not attempted. Never share these values.
 
 Limitations: single store only. If the sync app's secret is rotated or the
 app is uninstalled, update `SHOPIFY_SYNC_CLIENT_SECRET` in Vercel and

@@ -1,14 +1,18 @@
 // No-database session storage for single-store deployments (e.g. Vercel).
 //
 // Offline session source, in priority order:
-//   1. Client-credentials grant: SHOPIFY_SHOP_DOMAIN +
+//   1. Static token (below) when set: an explicit SHOPIFY_OFFLINE_ACCESS_TOKEN
+//      wins, so a broken client-credentials grant (e.g. shop_not_permitted)
+//      is not retried on every request once the fallback token is in place.
+//   2. Client-credentials grant: SHOPIFY_SHOP_DOMAIN +
 //      SHOPIFY_SYNC_CLIENT_ID + SHOPIFY_SYNC_CLIENT_SECRET. A Dev Dashboard
 //      custom app (e.g. "Discount Sync Token") installed on the shop issues
 //      short-lived (~24h) Admin API tokens via
 //      POST https://{shop}/admin/oauth/access_token
 //      (grant_type=client_credentials). The token is cached in memory and
 //      refreshed automatically before expiry — no database, no static token.
-//   2. Static token: SHOPIFY_SHOP_DOMAIN + SHOPIFY_OFFLINE_ACCESS_TOKEN.
+//      Static token: SHOPIFY_SHOP_DOMAIN + SHOPIFY_OFFLINE_ACCESS_TOKEN
+//      (+ SHOPIFY_OFFLINE_REFRESH_TOKEN for expiring offline tokens).
 //   3. Neither: shopify.server.js falls back to Prisma/SQLite (Render).
 //
 // Online (admin user) sessions are kept in an in-memory Map: they are lost
@@ -152,9 +156,7 @@ export class EnvSessionStorage {
       scope,
       accessToken,
       ...(expiresAt ? { expires: new Date(expiresAt) } : {}),
-      ...(this.refreshToken && !this.usesClientCredentials
-        ? { refreshToken: this.refreshToken }
-        : {}),
+      ...(this.refreshToken ? { refreshToken: this.refreshToken } : {}),
     });
   }
 
@@ -162,19 +164,21 @@ export class EnvSessionStorage {
     if (!this.shop || this.envSessionDisabled) {
       return undefined;
     }
+    // Explicit static token wins over the client-credentials grant.
+    if (this.accessToken) {
+      return this.buildSession(this.accessToken, this.scope);
+    }
     if (this.usesClientCredentials) {
       try {
         const token = await this.getClientCredentialsToken();
         return this.buildSession(token.accessToken, token.scope, token.expiresAt);
       } catch (error) {
-        // Sanitized message (no secret/token). Fall through to the static
-        // token if one is configured; otherwise no session this request.
+        // Sanitized message (no secret/token); no session this request.
         console.error(error.message);
-        if (!this.accessToken) return undefined;
+        return undefined;
       }
     }
-    if (!this.accessToken) return undefined;
-    return this.buildSession(this.accessToken, this.scope);
+    return undefined;
   }
 
   async storeSession(session) {
@@ -190,9 +194,8 @@ export class EnvSessionStorage {
 
   async loadSession(id) {
     if (id === this.offlineSessionId()) {
-      if (this.usesClientCredentials) {
-        return this.buildOfflineSession();
-      }
+      // A stored offline session (fresh from OAuth / token refresh) is
+      // newer than any env token, so it wins within this instance.
       if (this.sessions.has(id)) {
         return this.sessions.get(id);
       }
@@ -227,8 +230,7 @@ export class EnvSessionStorage {
     }
     if (normalized === this.shop) {
       const offline = await this.buildOfflineSession();
-      if (offline) {
-        // Fresh env/client-credentials session replaces any stored copy.
+      if (offline && !found.has(offline.id)) {
         found.set(offline.id, offline);
       } else if (this.envSessionDisabled) {
         found.delete(this.offlineSessionId());

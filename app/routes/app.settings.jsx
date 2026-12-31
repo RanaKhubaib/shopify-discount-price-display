@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { useLoaderData, useFetcher, useRouteError } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
-import { authenticate } from "../shopify.server";
+import {
+  authenticate,
+  sessionStorage,
+  unauthenticated,
+} from "../shopify.server";
+import { getOfflineAccessToken } from "../offline-token.server";
 import {
   loadSettings,
   saveSettings,
@@ -14,8 +19,26 @@ export const loader = async ({ request }) => {
 };
 
 export const action = async ({ request }) => {
-  const { admin } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const f = await request.formData();
+
+  // Token capture for no-database hosting: authenticated store admin only,
+  // explicit POST only, token never logged or put in a URL.
+  if (f.get("intent") === "revealOfflineToken") {
+    const token = await getOfflineAccessToken({
+      session,
+      sessionStorage,
+      unauthenticatedAdmin: (shop) => unauthenticated.admin(shop),
+    });
+    if (!token) {
+      return {
+        tokenError:
+          "No offline access token found for this shop yet. Reopen the app from Shopify admin, then try again.",
+      };
+    }
+    return { offlineToken: token };
+  }
+
   const cardSelectors = f
     .getAll("cardSelectors")
     .map((selector) => String(selector).trim())
@@ -61,7 +84,60 @@ export const action = async ({ request }) => {
 export default function Settings() {
   const { settings } = useLoaderData();
   const fetcher = useFetcher();
+  const tokenFetcher = useFetcher();
   const saving = fetcher.state !== "idle";
+  const revealingToken = tokenFetcher.state !== "idle";
+  const [tokenVisible, setTokenVisible] = useState(false);
+  const [copiedField, setCopiedField] = useState("");
+  const offlineToken = tokenFetcher.data?.offlineToken;
+
+  const copyTokenValue = async (field, value) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(field);
+    } catch {
+      setCopiedField("");
+    }
+  };
+
+  const renderTokenField = (label, field, value) =>
+    value ? (
+      <div style={{ display: "grid", gap: 6 }}>
+        <strong style={{ fontSize: 14 }}>{label}</strong>
+        <div style={{ display: "flex", gap: 8 }}>
+          <input
+            aria-label={label}
+            type={tokenVisible ? "text" : "password"}
+            readOnly
+            value={value}
+            onFocus={(event) => event.target.select()}
+            style={{
+              boxSizing: "border-box",
+              flex: 1,
+              minWidth: 0,
+              padding: "10px 12px",
+              border: "1px solid #8c9196",
+              borderRadius: 8,
+              font: "inherit",
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => copyTokenValue(field, value)}
+            style={{
+              padding: "8px 12px",
+              border: "1px solid #8c9196",
+              borderRadius: 8,
+              background: "white",
+              cursor: "pointer",
+            }}
+          >
+            {copiedField === field ? "Copied" : "Copy"}
+          </button>
+        </div>
+      </div>
+    ) : null;
+
   const [cardSelectors, setCardSelectors] = useState(settings.cardSelectors);
   const [productSelectors, setProductSelectors] = useState(
     settings.productSelectors,
@@ -334,6 +410,96 @@ export default function Settings() {
             </button>
           </div>
         </fetcher.Form>
+
+        <div style={{ marginTop: 28 }}>
+          <s-section heading="Offline access token (hosting setup)">
+            <div style={{ display: "grid", gap: 14, padding: 4 }}>
+              <p style={{ margin: 0, color: "#616161", lineHeight: 1.5 }}>
+                For no-database hosting only. Reveal this shop offline
+                access token, paste it into the Vercel environment variable{" "}
+                <strong>SHOPIFY_OFFLINE_ACCESS_TOKEN</strong>
+                {offlineToken?.refreshToken ? (
+                  <>
+                    {" "}
+                    and the refresh token into{" "}
+                    <strong>SHOPIFY_OFFLINE_REFRESH_TOKEN</strong>
+                  </>
+                ) : (
+                  " (and the refresh token into SHOPIFY_OFFLINE_REFRESH_TOKEN if one is shown)"
+                )}
+                , then redeploy. <strong>Never share these values</strong> —
+                anyone with them can access this store Admin API.
+              </p>
+              {tokenFetcher.data?.tokenError && (
+                <div
+                  role="alert"
+                  style={{
+                    padding: 12,
+                    borderRadius: 8,
+                    background: "#fff1f0",
+                    color: "#8e1f0b",
+                  }}
+                >
+                  {tokenFetcher.data.tokenError}
+                </div>
+              )}
+              {!offlineToken && (
+                <tokenFetcher.Form method="post">
+                  <input
+                    type="hidden"
+                    name="intent"
+                    value="revealOfflineToken"
+                  />
+                  <button
+                    type="submit"
+                    disabled={revealingToken}
+                    style={{
+                      padding: "10px 16px",
+                      border: "1px solid #8c9196",
+                      borderRadius: 8,
+                      background: "white",
+                      fontWeight: 600,
+                      cursor: revealingToken ? "wait" : "pointer",
+                    }}
+                  >
+                    {revealingToken
+                      ? "Revealing..."
+                      : "Reveal offline access token"}
+                  </button>
+                </tokenFetcher.Form>
+              )}
+              {offlineToken && (
+                <>
+                  {renderTokenField(
+                    "SHOPIFY_OFFLINE_ACCESS_TOKEN",
+                    "accessToken",
+                    offlineToken.accessToken,
+                  )}
+                  {renderTokenField(
+                    "SHOPIFY_OFFLINE_REFRESH_TOKEN",
+                    "refreshToken",
+                    offlineToken.refreshToken,
+                  )}
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setTokenVisible((current) => !current)}
+                      style={{
+                        padding: "8px 12px",
+                        border: "1px solid #8c9196",
+                        borderRadius: 8,
+                        background: "white",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {tokenVisible ? "Hide tokens" : "Show tokens"}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </s-section>
+        </div>
       </div>
     </s-page>
   );
